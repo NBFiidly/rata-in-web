@@ -2,20 +2,24 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import logo from "../assets/img/logo-ratain.png";
-import {api, saveSession} from "../lib/api";
+import {api, saveSession, getLastEmail, saveLastEmail} from "../lib/api";
 
 export default function Login() {
   const navigate = useNavigate();
 
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [email, setEmail] = useState(getLastEmail);
   const [isClosing, setIsClosing] = useState(false);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const submittedEmail = String(form.get('email') || '').trim();
+    saveLastEmail(submittedEmail);
     try {
-      const data = await api('/auth/login', {method:'POST', body:{email:form.get('email'), password:form.get('password')}});
-      saveSession(data);
+      const data = await api('/auth/login', {method:'POST', body:{email:form.get('email'), password:form.get('password'), rememberMe}});
+      saveSession(data, rememberMe);
       navigate(data.user.role === 'admin' ? '/admin' : '/status');
     } catch (err) { alert(err.message); }
   };
@@ -179,6 +183,7 @@ export default function Login() {
 
           <form
             onSubmit={handleLogin}
+            autoComplete="on"
             className="flex flex-col gap-4 lg:gap-5 w-full"
           >
             <div className="flex flex-col gap-1.5 text-left">
@@ -188,6 +193,9 @@ export default function Login() {
               <input
                 type="email"
                 name="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="username"
                 placeholder="user@gmail.com"
                 className="w-full px-4 py-3 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                 required
@@ -202,6 +210,7 @@ export default function Login() {
                 <input
                   type={showPassword ? "text" : "password"}
                   name="password"
+                  autoComplete="current-password"
                   placeholder="Masukkan Password"
                   className="w-full px-4 py-3 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                   required
@@ -255,6 +264,8 @@ export default function Login() {
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
+                  checked={rememberMe}
+                  onChange={(event) => setRememberMe(event.target.checked)}
                   className="w-4 h-4 rounded border-grey text-green focus:ring-green accent-green"
                 />
                 <span className="text-[13px] text-grey-2 font-medium">

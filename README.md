@@ -9,6 +9,9 @@
 ### Warga
 
 - Registrasi, login, logout, serta profil berisi nama, email, dan riwayat laporan akun.
+- **Ingat Saya:** sesi login disimpan di `localStorage` hingga maksimal 30 hari; tanpa opsi ini, token disimpan di `sessionStorage` sehingga hilang saat sesi tab berakhir. Backend memberi masa berlaku maksimum 1 hari untuk sesi tanpa Ingat Saya.
+- **Ingat Email:** alamat email login terakhir disimpan di `localStorage` dan ditampilkan kembali pada kolom email.
+- **Pengisian password otomatis:** kolom login memakai atribut autocomplete standar (`username` dan `current-password`) agar browser/password manager dapat menawarkan penyimpanan dan pengisian password. Rata.in tidak menyimpan password login dalam bentuk teks biasa di browser.
 - Pelaporan melalui **unggah foto → pilih lokasi Batam → analisis AI → konfirmasi dan kirim**.
 - Deteksi jenis dan tingkat kerusakan dari foto menggunakan API AI; menampilkan bounding box, confidence, prioritas, dan rekomendasi jika tersedia.
 - Melihat perkembangan laporan: **Laporan Dikirim → Diverifikasi → Proses Perbaikan → Selesai**.
@@ -26,7 +29,7 @@
 - Validasi koordinat area layanan Batam pada backend memakai **bounding box** (bukan batas administratif/polygon resmi).
 - Validasi dasar foto dan URL gambar bertanda tangan yang memiliki masa berlaku.
 
-> **Batasan saat ini:** Hasil `damage` dan `severity` dari AI dapat ikut tersimpan bersama laporan, tetapi seluruh bounding box, confidence, dan priority score belum disimpan permanen dalam SQLite. Reset password dan Google Sign-in belum terintegrasi penuh. Foto dikirim ke layanan AI eksternal saat dianalisis, sehingga perlu perhatian pada privasi dan persetujuan pengguna.
+> **Batasan saat ini:** Hasil `damage` dan `severity` dari AI dapat ikut tersimpan bersama laporan, tetapi seluruh bounding box, confidence, dan priority score belum disimpan permanen dalam SQLite. Reset password menggunakan OTP email dan memerlukan konfigurasi SMTP; Google Sign-In memerlukan konfigurasi Client ID dan pengujian pada origin yang didaftarkan. Foto dikirim ke layanan AI eksternal saat dianalisis, sehingga perlu perhatian pada privasi dan persetujuan pengguna.
 
 ## Teknologi
 
@@ -59,10 +62,10 @@ cd rata-in-web
 npm install
 ```
 
-Jika versi project di komputermu memakai peta Leaflet tetapi dependensinya belum tercantum pada `package.json`, instal satu kali lalu commit perubahan `package.json` dan `package-lock.json`:
+Salin `.env.example` menjadi `.env`, lalu isi `VITE_GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_ID` dengan Google OAuth Web Client ID yang sama. Isi konfigurasi SMTP bila ingin mengaktifkan reset password melalui email. File `.env` tidak boleh di-commit.
 
 ```bash
-npm install leaflet react-leaflet
+cp .env.example .env
 ```
 
 Jalankan **dua terminal** dari direktori proyek:
@@ -93,6 +96,8 @@ Backend membaca environment variable berikut:
 | `FRONTEND_ORIGIN` | `http://localhost:5173` | Origin frontend yang diizinkan |
 | `DATA_DIR` | `server/data` | Direktori database dan unggahan |
 | `VITE_RATAIN_AI_URL` | `https://rataindeploy.onrender.com` | Base URL API deteksi AI (Vite) |
+| `VITE_GOOGLE_CLIENT_ID` | — | Google OAuth Web Client ID untuk tombol Sign-In (publik) |
+| `GOOGLE_CLIENT_ID` | — | Client ID yang sama, dibaca backend untuk verifikasi token |
 
 Contoh untuk environment Vite (opsional, **jangan commit `.env.local`**):
 
@@ -100,7 +105,9 @@ Contoh untuk environment Vite (opsional, **jangan commit `.env.local`**):
 VITE_RATAIN_AI_URL=https://rataindeploy.onrender.com
 ```
 
-Jangan simpan password, token privat, atau kunci layanan pada variabel berawalan `VITE_`, karena nilainya dibundel ke frontend.
+Jangan simpan password, token privat, atau kunci layanan pada variabel berawalan `VITE_`, karena nilainya dibundel ke frontend. `VITE_GOOGLE_CLIENT_ID` adalah pengecualian yang memang merupakan identifier publik, bukan client secret.
+
+Untuk Google Sign-In, buat OAuth Client ID bertipe Web application di Google Cloud Console dan daftarkan origin frontend lokal serta domain HTTPS produksi pada Authorized JavaScript origins. Set `VITE_GOOGLE_CLIENT_ID` saat build frontend dan `GOOGLE_CLIENT_ID` pada backend dengan nilai yang sama. `npm run server` membaca file `.env` secara otomatis pada Node.js 22.13+.
 
 ## Akun admin (hanya untuk pengembangan)
 
@@ -127,7 +134,7 @@ node server/make-admin.js admin@ratain.in
 | `/status` | Riwayat dan status laporan warga |
 | `/peta` | Peta kerusakan jalan |
 | `/admin` | Dashboard pengelola (memerlukan role admin) |
-| `/forgot-password` | Tampilan pemulihan akun; backend pemulihan belum lengkap |
+| `/forgot-password` | Pemulihan akun menggunakan OTP email dan penggantian password |
 
 ## Endpoint backend utama
 
@@ -220,3 +227,37 @@ Issue dan pull request dapat diajukan melalui repository [NBFiidly/rata-in-web](
 ## Lisensi
 
 Belum ada berkas `LICENSE` yang diverifikasi pada versi proyek ini. Hak penggunaan dan redistribusi mengikuti ketentuan pemilik repository sampai lisensi resmi ditambahkan.
+
+
+## Login, Ingat Saya, dan pengisian otomatis
+
+- Email login terakhir disimpan pada key `ratain_last_email` di `localStorage`, sehingga dapat ditampilkan kembali pada kolom email setelah tab/browser ditutup.
+- Jika **Ingat Saya** dicentang, token disimpan pada `localStorage` dan masa berlaku sesi backend maksimal 30 hari.
+- Jika **Ingat Saya** tidak dicentang, token disimpan pada `sessionStorage` sehingga tidak dipertahankan setelah sesi tab berakhir; masa berlaku backend untuk token ini maksimal 1 hari sebagai batas tambahan.
+- Form login menggunakan `autocomplete="username"` untuk email dan `autocomplete="current-password"` untuk password. Browser/password manager yang mendukung dapat menawarkan penyimpanan dan pengisian password. Password tidak disimpan sebagai teks biasa oleh aplikasi di `localStorage` atau `sessionStorage`.
+- Logout menghapus token sesi dari kedua storage, tetapi tidak menghapus email login terakhir.
+
+## OTP Lupa Password
+
+Fitur reset password mengirim OTP **4 digit** ke email pengguna.
+
+- Masa berlaku OTP: **10 menit**, diverifikasi oleh backend.
+- Maksimal percobaan verifikasi: **5 kali** untuk setiap kode. Setelah batas tercapai, kode dihapus dan pengguna perlu meminta kode baru.
+- Batas permintaan OTP: maksimal **3 permintaan per 15 menit per alamat email** dan **10 permintaan per 15 menit per IP**. Implementasi saat ini tidak menerapkan jeda terpisah 60 detik.
+- OTP disimpan dalam bentuk hash di SQLite, bukan sebagai kode asli.
+- Setelah password berhasil diubah, OTP dihapus dan seluruh sesi aktif milik akun tersebut dihapus sehingga pengguna perlu login kembali.
+- Respons permintaan OTP dibuat generik agar tidak mengungkap apakah suatu alamat email terdaftar.
+
+### Konfigurasi email
+
+Salin `.env.example` menjadi `.env`, lalu isi `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan `SMTP_FROM`. Contoh untuk Gmail:
+
+```dotenv
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=alamatgmail@gmail.com
+SMTP_PASS=GOOGLE_APP_PASSWORD
+SMTP_FROM=Rata.in <alamatgmail@gmail.com>
+```
+
+Untuk Gmail, aktifkan Verifikasi 2 Langkah dan buat **App Password** khusus Rata.in. Gunakan App Password, bukan password login Gmail biasa. Jangan commit atau membagikan file `.env`; simpan kredensial SMTP hanya di environment backend.

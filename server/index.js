@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, randomInt, createHash, createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, createHash, createHmac, createPublicKey, verify as verifySignature, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,7 @@ function validImageSignature(filename, searchParams) {
 mkdirSync(uploadDir, { recursive: true });
 const db = new DatabaseSync(path.join(dataDir, 'ratain.sqlite'));
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'warga' CHECK(role IN ('warga','admin')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, google_sub TEXT UNIQUE, role TEXT NOT NULL DEFAULT 'warga' CHECK(role IN ('warga','admin')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), street TEXT NOT NULL, region TEXT NOT NULL DEFAULT '', latitude REAL NOT NULL, longitude REAL NOT NULL, damage TEXT NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('Ringan','Sedang','Berat')), note TEXT NOT NULL DEFAULT '', image_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Laporan Dikirim' CHECK(status IN ('Laporan Dikirim','Analisis AI','Diverifikasi','Proses Perbaikan','Selesai')), team TEXT NOT NULL DEFAULT '', admin_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_reports_user ON reports(user_id);
@@ -42,7 +42,13 @@ CREATE TABLE IF NOT EXISTS report_history (id INTEGER PRIMARY KEY, report_id INT
 CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_rate_limits_expiry ON rate_limits(reset_at);
 CREATE TABLE IF NOT EXISTS password_resets (email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS google_setup_tokens (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
 `);
+ // Migrasi aman untuk database lama yang dibuat sebelum Google Sign-In.
+ const userColumns = db.prepare('PRAGMA table_info(users)').all().map(column => column.name);
+ if (!userColumns.includes('google_sub')) db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT');
+ if (!userColumns.includes('google_password_set')) db.exec('ALTER TABLE users ADD COLUMN google_password_set INTEGER NOT NULL DEFAULT 0');
+ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)');
 const PORT = Number(process.env.PORT || 3001);
 const ORIGIN = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
 // Pembatas disimpan di SQLite agar tetap berlaku setelah server di-restart.
@@ -116,6 +122,56 @@ function verifyResetCode(email,code) {
   throw error(400,'Kode verifikasi tidak valid atau sudah kedaluwarsa');
  }
 }
+let googleJwksCache = null;
+let googleJwksExpiresAt = 0;
+async function getGoogleJwks(forceRefresh=false) {
+ if(!forceRefresh&&googleJwksCache&&googleJwksExpiresAt>Date.now())return googleJwksCache;
+ const response=await fetch('https://www.googleapis.com/oauth2/v3/certs',{signal:AbortSignal.timeout(7000)});
+ if(!response.ok)throw error(502,'Tidak dapat memverifikasi identitas Google saat ini.');
+ const data=await response.json();
+ if(!Array.isArray(data.keys))throw error(502,'Kunci verifikasi Google tidak valid.');
+ const maxAge=Number(/max-age=(\\d+)/i.exec(response.headers.get('cache-control')||'')?.[1]||3600);
+ googleJwksCache=data.keys;
+ googleJwksExpiresAt=Date.now()+Math.min(Math.max(maxAge,60),86400)*1000;
+ return googleJwksCache;
+}
+async function verifyGoogleCredential(credential,clientId) {
+ const parts=credential.split('.');
+ if(parts.length!==3||credential.length>12000)throw error(401,'Credential Google tidak valid.');
+ let header,claims;
+ try {
+  header=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));
+  claims=JSON.parse(Buffer.from(parts[1],'base64url').toString('utf8'));
+ } catch { throw error(401,'Credential Google tidak valid.'); }
+ if(header.alg!=='RS256'||typeof header.kid!=='string')throw error(401,'Algoritma token Google tidak didukung.');
+ let keys;
+ try { keys=await getGoogleJwks(); }
+ catch(e) { if(e.status)throw e; throw error(502,'Tidak dapat memverifikasi identitas Google saat ini.'); }
+ let jwk=keys.find(key=>key.kid===header.kid&&key.kty==='RSA'&&key.use==='sig');
+ if(!jwk) {
+  try { keys=await getGoogleJwks(true); }
+  catch(e) { if(e.status)throw e; throw error(502,'Tidak dapat memverifikasi identitas Google saat ini.'); }
+  jwk=keys.find(key=>key.kid===header.kid&&key.kty==='RSA'&&key.use==='sig');
+ }
+ if(!jwk)throw error(401,'Kunci tanda tangan token Google tidak dikenal.');
+ let signatureValid=false;
+ try {
+  const publicKey=createPublicKey({key:jwk,format:'jwk'});
+  signatureValid=verifySignature('RSA-SHA256',Buffer.from(`${parts[0]}.${parts[1]}`),publicKey,Buffer.from(parts[2],'base64url'));
+ } catch { signatureValid=false; }
+ if(!signatureValid)throw error(401,'Tanda tangan token Google tidak valid.');
+ const now=Math.floor(Date.now()/1000);
+ const audienceValid=claims.aud===clientId||(Array.isArray(claims.aud)&&claims.aud.includes(clientId));
+ const authorizedPartyValid=!claims.azp||claims.azp===clientId;
+ const issuerValid=['accounts.google.com','https://accounts.google.com'].includes(claims.iss);
+ if(!issuerValid||!audienceValid||!authorizedPartyValid||!claims.sub||!claims.email||
+    !(claims.email_verified===true||claims.email_verified==='true')||
+    !Number.isFinite(Number(claims.exp))||Number(claims.exp)<=now||
+    !Number.isFinite(Number(claims.iat))||Number(claims.iat)>now+60) {
+  throw error(401,'Identitas Google tidak valid atau email belum terverifikasi.');
+ }
+ return claims;
+}
 function getReport(id){const row=db.prepare('SELECT * FROM reports WHERE id=?').get(id);if(!row)throw error(404,'Laporan tidak ditemukan');return row;}
 function history(id){return db.prepare('SELECT status,note,created_at FROM report_history WHERE report_id=? ORDER BY id').all(id);}
 const server=http.createServer(async(req,res)=>{
@@ -184,6 +240,60 @@ const server=http.createServer(async(req,res)=>{
    }
    clearLimit(accountKey);clearLimit(ipKey);
    const token=randomBytes(32).toString('hex');db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run(hash(token),u.id,Date.now()+7*86400000);return json(res,200,{token,user:{id:u.id,name:u.name,email:u.email,role:u.role,created_at:u.created_at}},origin);
+  }
+  if(req.method==='POST'&&p==='/api/auth/google'){
+   const clientId=process.env.GOOGLE_CLIENT_ID;
+   if(!clientId)throw error(503,'Google Sign-In belum dikonfigurasi oleh administrator.');
+   checkLimit(rateKey('google-login-ip',ipOf(req)),20,900000);
+   const b=await body(req),credential=validString(b.credential,'Credential Google',12000);
+   const claims=await verifyGoogleCredential(credential,clientId);
+   const email=String(claims.email).trim().toLowerCase();
+   console.log("Google email diagnostic:", {
+  emailType: typeof claims.email,
+  emailLength: email.length,
+  emailValid: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
+  emailCharacters: [...email].map(c => c.charCodeAt(0))
+});
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw error(401,'Email Google tidak valid.');
+   let user=db.prepare('SELECT id,name,email,role,created_at,google_password_set FROM users WHERE google_sub=?').get(claims.sub);
+   if(!user){
+    const existing=db.prepare('SELECT id FROM users WHERE email=?').get(email);
+    if(existing)throw error(409,'Email ini sudah memiliki akun Rata.in. Masuk dengan metode sebelumnya terlebih dahulu; akun belum ditautkan otomatis.');
+    const name=String(claims.name||email.split('@')[0]).trim().slice(0,120)||email.split('@')[0];
+    try {
+     const result=db.prepare('INSERT INTO users(name,email,password_hash,google_sub,google_password_set) VALUES(?,?,?,?,0)').run(name,email,passwordHash(randomBytes(32).toString('hex')),claims.sub);
+     user=db.prepare('SELECT id,name,email,role,created_at,google_password_set FROM users WHERE id=?').get(Number(result.lastInsertRowid));
+    } catch(e) {
+     if(e.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw error(409,'Akun Google sudah terhubung atau email sudah digunakan.');
+     throw e;
+    }
+   }
+   // Akun Google yang belum menetapkan password harus menyelesaikan setup satu kali.
+   if(!user.google_password_set){
+    const setupToken=randomBytes(32).toString('hex');
+    db.prepare('INSERT INTO google_setup_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)').run(hash(setupToken),user.id,Date.now()+10*60*1000);
+    return json(res,200,{setupRequired:true,setupToken,user:{id:user.id,name:user.name,email:user.email,role:user.role}},origin);
+   }
+   const token=randomBytes(32).toString('hex');
+   db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run(hash(token),user.id,Date.now()+7*86400000);
+   return json(res,200,{token,user:{id:user.id,name:user.name,email:user.email,role:user.role,created_at:user.created_at}},origin);
+  }
+  if(req.method==='POST'&&p==='/api/auth/google/complete-setup'){
+   const b=await body(req),setupToken=validString(b.setupToken,'Token setup',128),password=b.password;
+   if(typeof password!=='string'||password.length<8||password.length>128)throw error(400,'Password minimal 8 karakter dan maksimal 128 karakter.');
+   const pending=db.prepare('SELECT user_id FROM google_setup_tokens WHERE token_hash=? AND expires_at>?').get(hash(setupToken),Date.now());
+   if(!pending)throw error(401,'Sesi pembuatan password tidak valid atau sudah kedaluwarsa. Silakan ulangi login Google.');
+   const user=db.prepare('SELECT id,name,email,role,created_at,google_password_set FROM users WHERE id=? AND google_sub IS NOT NULL').get(pending.user_id);
+   if(!user)throw error(404,'Akun Google tidak ditemukan.');
+   db.exec('BEGIN IMMEDIATE');
+   try {
+    db.prepare('UPDATE users SET password_hash=?,google_password_set=1 WHERE id=?').run(passwordHash(password),user.id);
+    db.prepare('DELETE FROM google_setup_tokens WHERE user_id=?').run(user.id);
+    const token=randomBytes(32).toString('hex');
+    db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run(hash(token),user.id,Date.now()+7*86400000);
+    db.exec('COMMIT');
+    return json(res,200,{token,user:{id:user.id,name:user.name,email:user.email,role:user.role,created_at:user.created_at}},origin);
+   } catch(e) { if(db.isTransaction)db.exec('ROLLBACK'); throw e; }
   }
   if(req.method==='POST'&&p==='/api/auth/logout'){auth(req);db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(req.headers.authorization.slice(7)));return json(res,200,{message:'Berhasil keluar'},origin);}
   if(req.method==='GET'&&p==='/api/auth/me')return json(res,200,{user:auth(req)},origin);
