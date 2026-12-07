@@ -41,7 +41,7 @@ Semua endpoint yang membutuhkan token memakai header `Authorization: Bearer TOKE
 
 ## Konfigurasi email reset password
 
-Atur environment variable SMTP pada proses backend sebelum menjalankan `npm run server`:
+Untuk pengembangan lokal, backend otomatis memuat environment variable dari `.env` di root proyek. Di deployment, atur variable tersebut pada environment proses backend:
 
 ```dotenv
 SMTP_HOST=smtp.example.com
