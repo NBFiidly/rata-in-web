@@ -8,7 +8,7 @@
 
 ### Warga
 
-- Registrasi, login, logout, serta profil berisi nama, email, dan riwayat laporan akun.
+- Registrasi, login dengan email/password atau Google, logout, serta profil berisi nama, email, dan riwayat laporan akun.
 - **Ingat Saya:** sesi login disimpan di `localStorage` hingga maksimal 30 hari; tanpa opsi ini, token disimpan di `sessionStorage` sehingga hilang saat sesi tab berakhir. Backend memberi masa berlaku maksimum 1 hari untuk sesi tanpa Ingat Saya.
 - **Ingat Email:** alamat email login terakhir disimpan di `localStorage` dan ditampilkan kembali pada kolom email.
 - **Pengisian password otomatis:** kolom login memakai atribut autocomplete standar (`username` dan `current-password`) agar browser/password manager dapat menawarkan penyimpanan dan pengisian password. Rata.in tidak menyimpan password login dalam bentuk teks biasa di browser.
@@ -143,6 +143,8 @@ node server/make-admin.js admin@ratain.in
 | GET | `/api/health` | Status server |
 | POST | `/api/auth/register` | Registrasi akun |
 | POST | `/api/auth/login` | Login |
+| POST | `/api/auth/google` | Login Google menggunakan ID token |
+| POST | `/api/auth/google/complete-setup` | Simpan password pada login Google pertama |
 | GET | `/api/auth/me` | Data akun saat ini (login) |
 | POST | `/api/auth/logout` | Logout |
 | POST | `/api/reports` | Buat laporan (login, cooldown berlaku) |

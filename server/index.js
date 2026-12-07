@@ -1,4 +1,5 @@
 import http from 'node:http';
+import process from 'node:process';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomInt, createHash, createHmac, createPublicKey, verify as verifySignature, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs';
@@ -7,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { createTransport } from 'nodemailer';
 
 const base = path.dirname(fileURLToPath(import.meta.url));
+const envFile = path.resolve(base, '..', '.env');
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(base, 'data'));
 const uploadDir = path.join(dataDir, 'uploads');
 mkdirSync(dataDir, { recursive: true });
@@ -248,12 +251,6 @@ const server=http.createServer(async(req,res)=>{
    const b=await body(req),credential=validString(b.credential,'Credential Google',12000);
    const claims=await verifyGoogleCredential(credential,clientId);
    const email=String(claims.email).trim().toLowerCase();
-   console.log("Google email diagnostic:", {
-  emailType: typeof claims.email,
-  emailLength: email.length,
-  emailValid: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
-  emailCharacters: [...email].map(c => c.charCodeAt(0))
-});
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw error(401,'Email Google tidak valid.');
    let user=db.prepare('SELECT id,name,email,role,created_at,google_password_set FROM users WHERE google_sub=?').get(claims.sub);
    if(!user){
