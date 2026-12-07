@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, saveSession } from "../../lib/api";
 import { notify } from "../../lib/notifications";
 
@@ -97,7 +98,7 @@ export default function GoogleSignInButton({ rememberMe = false, onAuthenticated
 
   const handleSetupSubmit = async (event) => {
     event.preventDefault();
-    if (password.length < 8 || password.length > 128) {
+    if (!password.trim() || password.length < 8 || password.length > 128) {
       notify("Password harus berisi 8 hingga 128 karakter.");
       return;
     }
@@ -112,6 +113,9 @@ export default function GoogleSignInButton({ rememberMe = false, onAuthenticated
         method: "POST",
         body: { setupToken, password },
       });
+      setSetupToken("");
+      setPassword("");
+      setConfirmPassword("");
       saveSession(data, rememberMe);
       onAuthenticated?.(data);
     } catch (error) {
@@ -139,12 +143,13 @@ export default function GoogleSignInButton({ rememberMe = false, onAuthenticated
         </button>
       )}
 
-      {setupToken && (
-        <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/50 p-4">
-          <form
-            onSubmit={handleSetupSubmit}
-            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
-          >
+      {setupToken &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+            <form
+              onSubmit={handleSetupSubmit}
+              className="my-auto w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            >
             <h2 className="mb-2 text-lg font-bold text-black">Buat Password Rata.in</h2>
             <p className="mb-5 text-sm text-grey-2">
               Buat password untuk menyelesaikan pendaftaran akun Google Anda.
@@ -185,14 +190,19 @@ export default function GoogleSignInButton({ rememberMe = false, onAuthenticated
             <button
               type="button"
               disabled={isLoading}
-              onClick={() => setSetupToken("")}
+              onClick={() => {
+                setSetupToken("");
+                setPassword("");
+                setConfirmPassword("");
+              }}
               className="mt-3 w-full py-2 text-sm font-semibold text-grey-2"
             >
               Batal
             </button>
-          </form>
-        </div>
-      )}
+            </form>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

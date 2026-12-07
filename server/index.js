@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS google_setup_tokens (token_hash TEXT PRIMARY KEY, use
  const userColumns = db.prepare('PRAGMA table_info(users)').all().map(column => column.name);
  if (!userColumns.includes('google_sub')) db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT');
  if (!userColumns.includes('google_password_set')) db.exec('ALTER TABLE users ADD COLUMN google_password_set INTEGER NOT NULL DEFAULT 0');
+ if (!userColumns.includes('google_password_set')) {
+  db.prepare('UPDATE users SET google_password_set=1 WHERE google_sub IS NOT NULL').run();
+ }
  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)');
 const PORT = Number(process.env.PORT || 3001);
 const ORIGIN = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
@@ -223,7 +226,7 @@ const server=http.createServer(async(req,res)=>{
    if(!user)throw error(400,'Kode verifikasi tidak valid atau sudah kedaluwarsa');
    db.exec('BEGIN IMMEDIATE');
    try {
-    db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(passwordHash(password),user.id);
+    db.prepare('UPDATE users SET password_hash=?,google_password_set=CASE WHEN google_sub IS NOT NULL THEN 1 ELSE google_password_set END WHERE id=?').run(passwordHash(password),user.id);
     db.prepare('DELETE FROM password_resets WHERE email=?').run(email);
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
     db.exec('COMMIT');
@@ -283,7 +286,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='POST'&&p==='/api/auth/google/complete-setup'){
    const b=await body(req),setupToken=validString(b.setupToken,'Token setup',128),password=b.password;
-   if(typeof password!=='string'||password.length<8||password.length>128)throw error(400,'Password minimal 8 karakter dan maksimal 128 karakter.');
+   if(typeof password!=='string'||!password.trim()||password.length<8||password.length>128)throw error(400,'Password minimal 8 karakter dan maksimal 128 karakter.');
    const pending=db.prepare('SELECT user_id FROM google_setup_tokens WHERE token_hash=? AND expires_at>?').get(hash(setupToken),Date.now());
    if(!pending)throw error(401,'Sesi pembuatan password tidak valid atau sudah kedaluwarsa. Silakan ulangi login Google.');
    const user=db.prepare('SELECT id,name,email,role,created_at,google_password_set FROM users WHERE id=? AND google_sub IS NOT NULL').get(pending.user_id);
