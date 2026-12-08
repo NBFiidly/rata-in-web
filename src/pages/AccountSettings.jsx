@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import Navbar from "../components/layout/Navbar";
 import { api, hasSession } from "../lib/api";
 import { notify } from "../lib/notifications";
@@ -15,11 +16,14 @@ const inputClass =
   "w-full rounded-xl border border-grey px-4 py-3 text-sm text-black outline-none transition focus:border-green focus:ring-1 focus:ring-green";
 
 export default function AccountSettings() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [isLoggedIn, setIsLoggedIn] = useState(hasSession);
   const [user, setUser] = useState(null);
   const [name, setName] = useState("");
   const [pendingEmail, setPendingEmail] = useState("");
-  const [otp, setOtp] = useState("");
+  const [otp, setOtp] = useState(["", "", "", ""]);
+  const otpRefs = useRef([]);
   const [isLoading, setIsLoading] = useState(hasSession);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isRequestingEmail, setIsRequestingEmail] = useState(false);
@@ -98,7 +102,7 @@ export default function AccountSettings() {
         },
       });
       setPendingEmail(email);
-      setOtp("");
+      setOtp(["", "", "", ""]);
       formElement.reset();
       notify("Kode verifikasi dikirim ke email baru.", "success");
     } catch (error) {
@@ -114,11 +118,11 @@ export default function AccountSettings() {
     try {
       const { user: updatedUser } = await api("/auth/email-change/complete", {
         method: "POST",
-        body: { otp },
+        body: { otp: otp.join("") },
       });
       setUser(updatedUser);
       setPendingEmail("");
-      setOtp("");
+      setOtp(["", "", "", ""]);
       notify("Email akun berhasil diperbarui.", "success");
     } catch (error) {
       notify(error.message);
@@ -156,6 +160,32 @@ export default function AccountSettings() {
     }
   };
 
+  const handleOtpChange = (index, value) => {
+    if (value && !/^\d$/.test(value)) return;
+    const nextOtp = [...otp];
+    nextOtp[index] = value;
+    setOtp(nextOtp);
+    if (value && index < 3) otpRefs.current[index + 1]?.focus();
+  };
+
+  const handleOtpKeyDown = (index, event) => {
+    if (event.key === "Backspace" && !otp[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (event) => {
+    event.preventDefault();
+    const digits = event.clipboardData
+      .getData("text")
+      .replace(/\D/g, "")
+      .slice(0, 4)
+      .split("");
+    if (!digits.length) return;
+    setOtp(["", "", "", ""].map((_, index) => digits[index] || ""));
+    otpRefs.current[Math.min(digits.length, 3)]?.focus();
+  };
+
   const joinedDate = user?.created_at
     ? new Date(`${user.created_at.replace(" ", "T")}Z`).toLocaleDateString(
         "id-ID",
@@ -163,16 +193,48 @@ export default function AccountSettings() {
       )
     : "-";
 
+  const handleBack = () => {
+    if (location.key !== "default") {
+      navigate(-1);
+      return;
+    }
+    navigate("/", { replace: true });
+  };
+
   return (
     <div className="h-dvh overflow-hidden bg-grey-light font-inter md:h-auto md:min-h-screen md:overflow-visible">
       <Navbar />
       <main className="mobile-route-scroll flex flex-col items-center px-4 pb-10 pt-6 md:pt-28 md:pb-12">
         <div className="w-full max-w-3xl">
           <div className="mb-6">
-            <p className="mb-1 text-sm font-semibold text-green">Akun Anda</p>
-            <h1 className="text-2xl font-bold text-black md:text-3xl">
-              Pengaturan Akun
-            </h1>
+            <div className="mb-2 flex items-center gap-3 md:mb-1">
+              <button
+                type="button"
+                onClick={handleBack}
+                aria-label="Kembali"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-grey bg-white text-black shadow-sm transition active:scale-95 hover:border-green hover:text-green md:hidden"
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.25"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <div>
+                <p className="mb-1 text-sm font-semibold text-green">Akun Anda</p>
+                <h1 className="text-2xl font-bold text-black md:text-3xl">
+                  Pengaturan Akun
+                </h1>
+              </div>
+            </div>
             <p className="mt-2 text-sm leading-relaxed text-grey-2">
               Kelola informasi profil, email, dan keamanan akun Rata.in Anda.
             </p>
@@ -310,25 +372,40 @@ export default function AccountSettings() {
                     </p>
                     <label className="flex flex-col gap-2 text-sm font-semibold text-black">
                       Kode verifikasi
-                      <input
-                        className={`${inputClass} max-w-48 text-center text-lg tracking-[0.4em]`}
-                        type="text"
-                        name="otp"
-                        inputMode="numeric"
-                        pattern="[0-9]{4}"
-                        autoComplete="one-time-code"
-                        maxLength={4}
-                        value={otp}
-                        onChange={(event) =>
-                          setOtp(event.target.value.replace(/\D/g, "").slice(0, 4))
-                        }
-                        required
-                      />
+                      <div
+                        className="flex justify-center gap-2 sm:justify-start"
+                        onPaste={handleOtpPaste}
+                        role="group"
+                        aria-label="Kode verifikasi 4 digit"
+                      >
+                        {otp.map((digit, index) => (
+                          <input
+                            key={index}
+                            ref={(element) => {
+                              otpRefs.current[index] = element;
+                            }}
+                            className="h-12 w-12 rounded-xl border border-grey bg-white text-center text-xl font-bold text-black outline-none transition focus:border-green focus:ring-1 focus:ring-green"
+                            type="text"
+                            name={`otp-${index + 1}`}
+                            inputMode="numeric"
+                            pattern="[0-9]"
+                            autoComplete={index === 0 ? "one-time-code" : "off"}
+                            maxLength={1}
+                            value={digit}
+                            onChange={(event) =>
+                              handleOtpChange(index, event.target.value.replace(/\D/g, "").slice(-1))
+                            }
+                            onKeyDown={(event) => handleOtpKeyDown(index, event)}
+                            aria-label={`Digit OTP ${index + 1}`}
+                            required
+                          />
+                        ))}
+                      </div>
                     </label>
                     <div className="flex flex-wrap gap-3">
                       <button
                         type="submit"
-                        disabled={isVerifyingEmail || otp.length !== 4}
+                        disabled={isVerifyingEmail || otp.join("").length !== 4}
                         className="min-h-11 rounded-xl bg-green px-5 py-3 text-sm font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isVerifyingEmail ? "Memverifikasi..." : "Verifikasi email"}
@@ -337,7 +414,7 @@ export default function AccountSettings() {
                         type="button"
                         onClick={() => {
                           setPendingEmail("");
-                          setOtp("");
+                          setOtp(["", "", "", ""]);
                         }}
                         className="min-h-11 rounded-xl px-4 py-3 text-sm font-semibold text-grey-2 transition hover:bg-grey-light"
                       >

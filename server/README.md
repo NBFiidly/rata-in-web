@@ -27,6 +27,10 @@ Kunjungi `http://localhost:3001/api/health` untuk cek API. Frontend menggunakan 
 | POST | `/api/auth/password-reset/verify` | `{email,otp}` -> validasi OTP |
 | POST | `/api/auth/password-reset/complete` | `{email,otp,password}` -> ubah password |
 | GET | `/api/auth/me` | Token pengguna |
+| PATCH | `/api/auth/me` | Token; `{name}` -> perbarui nama |
+| PATCH | `/api/auth/me/password` | Token; `{currentPassword,newPassword}` -> ubah password |
+| POST | `/api/auth/email-change/request` | Token; `{email,currentPassword}` -> kirim OTP ke email baru |
+| POST | `/api/auth/email-change/complete` | Token; `{otp}` -> verifikasi dan perbarui email |
 | POST | `/api/auth/logout` | Token pengguna |
 | POST | `/api/reports` | Token; `{street,region,latitude,longitude,damage,severity,note,image}` (`image` dalam format data URL base64) |
 | GET | `/api/reports?page=1&limit=20&status=&severity=&search=` | Daftar laporan milik user (semua untuk admin) |
@@ -39,7 +43,7 @@ Kunjungi `http://localhost:3001/api/health` untuk cek API. Frontend menggunakan 
 
 Semua endpoint yang membutuhkan token memakai header `Authorization: Bearer TOKEN`. Batas foto 6 MB, mendukung JPEG/PNG/WebP. Status: `Laporan Dikirim` -> `Analisis AI` -> `Diverifikasi` -> `Proses Perbaikan` -> `Selesai`.
 
-## Konfigurasi email reset password
+## Konfigurasi email reset password dan perubahan email
 
 Untuk pengembangan lokal, backend otomatis memuat environment variable dari `.env` di root proyek. Di deployment, atur variable tersebut pada environment proses backend:
 
@@ -52,7 +56,7 @@ SMTP_FROM=Rata.in <akun-email@example.com>
 GOOGLE_CLIENT_ID=client-id-aplikasi-google.apps.googleusercontent.com
 ```
 
-`SMTP_FROM` bersifat opsional dan secara default memakai `SMTP_USER`. Port 465 menggunakan koneksi TLS. Kode OTP disimpan dalam bentuk hash, kedaluwarsa setelah 10 menit, dibatasi maksimal 5 percobaan per kode, dan endpoint permintaan kode memiliki pembatasan laju.
+`SMTP_FROM` bersifat opsional dan secara default memakai `SMTP_USER`. Port 465 menggunakan koneksi TLS. Kode OTP reset password dan perubahan email disimpan dalam bentuk hash, kedaluwarsa setelah 10 menit, dibatasi maksimal 5 percobaan per kode, dan endpoint permintaan kode memiliki pembatasan laju.
 
 ## Google Sign-In
 
