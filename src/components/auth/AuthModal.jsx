@@ -58,7 +58,7 @@ export default function AuthModal() {
 
       document.body.style.position = "fixed";
       document.body.style.top = `-${scrollY}px`;
-      document.body.style.width = `${document.documentElement.clientWidth}px`;
+      document.body.style.width = "100%";
       document.body.style.overflowY = "";
     } else {
       document.body.classList.remove("auth-modal-active");
