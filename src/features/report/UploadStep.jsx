@@ -1,5 +1,6 @@
 // File: src/features/report/UploadStep.jsx
 import { useState, useRef, useEffect } from "react";
+import { notify } from "../../lib/notifications";
 
 export default function UploadStep({ onNext, onData }) {
   const [image, setImage] = useState(null);
@@ -14,7 +15,7 @@ export default function UploadStep({ onNext, onData }) {
     const file = e.target.files[0];
     if (file) {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024 || file.size === 0) {
-        alert('Gunakan JPG, PNG, atau WEBP berukuran maksimal 6 MB.');
+        notify('Gunakan JPG, PNG, atau WEBP berukuran maksimal 6 MB.');
         e.target.value = '';
         return;
       }
@@ -36,7 +37,7 @@ export default function UploadStep({ onNext, onData }) {
       streamRef.current = stream;
     } catch (err) {
       console.error("Error akses kamera:", err);
-      alert(
+      notify(
         "Tidak dapat mengakses kamera. Pastikan browser memiliki izin/akses kamera.",
       );
       setIsCameraOpen(false);
@@ -233,11 +234,11 @@ export default function UploadStep({ onNext, onData }) {
 
       <button
         onClick={async () => {
-          if (!image) return alert('Pilih foto kerusakan jalan terlebih dahulu');
+          if (!image) return notify('Pilih foto kerusakan jalan terlebih dahulu');
           try {
             const dataUrl = image.startsWith('data:') ? image : await (await fetch(image)).blob().then(blob => new Promise((resolve, reject) => {const reader = new FileReader(); reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);}));
             onData({image:dataUrl}); onNext();
-          } catch { alert('Gagal membaca foto'); }
+          } catch { notify('Gagal membaca foto'); }
         }}
         disabled={!image || isCameraOpen}
         className={`w-full py-3 md:py-4 mt-2.5 md:mt-4 rounded-xl font-bold text-[12px] md:text-[15px] transition-all ${

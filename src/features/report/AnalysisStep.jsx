@@ -51,13 +51,21 @@ function DetectionCanvas({ image, result }) {
   return <canvas ref={canvasRef} role="img" aria-label="Foto jalan dengan kotak hasil deteksi AI" className="w-full h-auto rounded-xl border border-grey-1" />;
 }
 
-export default function AnalysisStep({ onNext, onPrev, onData, reportData }) {
+export default function AnalysisStep({ onNext, onPrev, onBackToUpload, onData, reportData }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
   const summary = useMemo(() => result ? summarizeDetections(result) : null, [result]);
   const image = reportData?.image;
+  const analysisFailed = !image || Boolean(error) || Boolean(result && !summary);
+  const handleBack = () => {
+    if (analysisFailed) {
+      onBackToUpload();
+      return;
+    }
+    onPrev();
+  };
 
   useEffect(() => {
     if (!image) return;
@@ -125,7 +133,7 @@ export default function AnalysisStep({ onNext, onPrev, onData, reportData }) {
         </>
       )}
       <div className="flex flex-col md:flex-row gap-3 mt-3">
-        <button type="button" onClick={onPrev} className="md:w-1/3 py-3 border border-grey-1 rounded-xl font-bold text-black">Kembali</button>
+        <button type="button" onClick={handleBack} className="md:w-1/3 py-3 border border-grey-1 rounded-xl font-bold text-black">Kembali</button>
         <button type="button" disabled={!summary || loading} onClick={() => { onData(summary); onNext(); }}
           className={`flex-1 py-3 md:py-4 rounded-xl font-bold text-white ${summary && !loading ? 'bg-green hover:opacity-90' : 'bg-grey-1 cursor-not-allowed'}`}>
           Lanjut ke Konfirmasi

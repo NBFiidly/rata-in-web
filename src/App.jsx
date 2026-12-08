@@ -6,8 +6,10 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import ForgotPassword from "./pages/ForgotPassword";
 import Map from "./pages/Map";
+import AccountSettings from "./pages/AccountSettings";
 import AdminDashboard from "./pages/AdminDashboard";
 import AuthModal from "./components/auth/AuthModal";
+import NotificationToast from "./components/NotificationToast";
 
 function App() {
   return (
@@ -18,12 +20,14 @@ function App() {
         ketika event "openAuthModal" dipicu oleh Navbar.
       */}
       <AuthModal />
+      <NotificationToast />
 
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/report" element={<ReportFlow />} />
         <Route path="/status" element={<Status />} />
         <Route path="/peta" element={<Map />} />
+        <Route path="/account" element={<AccountSettings />} />
 
         {/* 
           Rute-rute di bawah ini tetap dipertahankan sebagai halaman fallback 

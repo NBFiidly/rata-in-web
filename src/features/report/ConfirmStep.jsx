@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {api} from "../../lib/api";
+import { notify } from "../../lib/notifications";
 
 export default function ConfirmStep({reportData}) {
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -12,12 +13,12 @@ export default function ConfirmStep({reportData}) {
 
   const handleSubmit = async () => {
     if (!reportData.aiDetections?.length || !reportData.damage || !reportData.severity) {
-      alert('Analisis AI belum berhasil. Kembali ke tahap Analisis AI.');
+      notify('Analisis AI belum berhasil. Kembali ke tahap Analisis AI.');
       return;
     }
     setSending(true);
     try { const {report} = await api('/reports', {method:'POST',body:{...reportData,note}});setReportId(report.code);setIsSubmitted(true); }
-    catch (err) { alert(err.message); }
+    catch (err) { notify(err.message); }
     finally {setSending(false); }
   };
 

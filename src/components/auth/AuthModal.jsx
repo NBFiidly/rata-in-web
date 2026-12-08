@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import logo from "../../assets/img/logo-ratain.png";
 import {api,saveSession} from "../../lib/api";
+import { notify } from "../../lib/notifications";
+import GoogleSignInButton from "./GoogleSignInButton";
 
 export default function AuthModal() {
   const navigate = useNavigate();
@@ -14,9 +16,12 @@ export default function AuthModal() {
   const [slideDir, setSlideDir] = useState("none");
 
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false);
   const [forgotStep, setForgotStep] = useState(1);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotOtp, setForgotOtp] = useState(["", "", "", ""]);
@@ -53,7 +58,7 @@ export default function AuthModal() {
 
       document.body.style.position = "fixed";
       document.body.style.top = `-${scrollY}px`;
-      document.body.style.width = `${document.documentElement.clientWidth}px`;
+      document.body.style.width = "100%";
       document.body.style.overflowY = "";
     } else {
       document.body.classList.remove("auth-modal-active");
@@ -80,6 +85,8 @@ export default function AuthModal() {
       setShowPassword(false);
       setShowRegPassword(false);
       setShowRegConfirmPassword(false);
+      setShowForgotPassword(false);
+      setShowForgotConfirmPassword(false);
       setSlideDir("none");
     }, 300);
   };
@@ -95,28 +102,28 @@ export default function AuthModal() {
           password: form.get("password"),
         },
       });
-      saveSession(data);
+      saveSession(data, rememberMe);
       closeAuth();
       // Role berasal dari respons backend, bukan dari email atau input pengguna.
       if (data.user?.role === "admin") {
         navigate("/admin", { replace: true });
       }
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   };
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     if (!agreed) {
-      alert(
+      notify(
         "Harap setujui Syarat & Ketentuan dan Kebijakan Privasi terlebih dahulu.",
       );
       return;
     }
     const form=new FormData(e.currentTarget);
-    if(form.get('password')!==form.get('confirmPassword'))return alert('Konfirmasi password tidak sama');
+    if(form.get('password')!==form.get('confirmPassword'))return notify('Konfirmasi password tidak sama');
     try{await api('/auth/register',{method:'POST',body:{name:form.get('name'),email:form.get('email'),password:form.get('password')}});switchAuth('login','left');}
-    catch(err){alert(err.message);}
+    catch(err){notify(err.message);}
   };
   const handleForgotEmailSubmit = async (e) => {
     e.preventDefault();
@@ -128,7 +135,7 @@ export default function AuthModal() {
       });
       setForgotStep(2);
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     } finally {
       setIsForgotSubmitting(false);
     }
@@ -143,7 +150,7 @@ export default function AuthModal() {
       });
       setForgotStep(3);
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     } finally {
       setIsForgotSubmitting(false);
     }
@@ -153,7 +160,7 @@ export default function AuthModal() {
     const form = new FormData(e.currentTarget);
     const password = form.get("password");
     if (password !== form.get("confirmPassword")) {
-      alert("Konfirmasi password tidak sama");
+      notify("Konfirmasi password tidak sama");
       return;
     }
 
@@ -163,10 +170,10 @@ export default function AuthModal() {
         method: "POST",
         body: { email: forgotEmail, otp: forgotOtp.join(""), password },
       });
-      alert("Password berhasil diubah. Silakan masuk dengan password baru.");
+      notify("Password berhasil diubah. Silakan masuk dengan password baru.", "success");
       switchAuth("login", "left");
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     } finally {
       setIsForgotSubmitting(false);
     }
@@ -180,9 +187,9 @@ export default function AuthModal() {
         body: { email: forgotEmail },
       });
       setForgotOtp(["", "", "", ""]);
-      alert("Jika email terdaftar, kode verifikasi baru telah dikirim.");
+      notify("Jika email terdaftar, kode verifikasi baru telah dikirim.", "success");
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     } finally {
       setIsForgotSubmitting(false);
     }
@@ -212,7 +219,7 @@ export default function AuthModal() {
       ></div>
 
       <div
-        className={`relative bg-white w-full max-w-90 md:max-w-md rounded-3xl lg:rounded-3xl p-7 lg:p-10 shadow-2xl flex flex-col pointer-events-auto transition-all duration-300 ease-in-out ${isAuthClosing ? "animate-[slideDownCenter_0.3s_ease-in_forwards]" : "animate-[slideUpCenter_0.4s_cubic-bezier(0.16,1,0.3,1)]"}`}
+        className={`auth-modal-scroll relative bg-white w-full max-w-90 md:max-w-md max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain rounded-3xl p-6 sm:p-7 lg:p-8 shadow-2xl flex flex-col pointer-events-auto transition-all duration-300 ease-in-out ${isAuthClosing ? "animate-[slideDownCenter_0.3s_ease-in_forwards]" : "animate-[slideUpCenter_0.4s_cubic-bezier(0.16,1,0.3,1)]"}`}
       >
         <div
           key={authModal}
@@ -220,11 +227,11 @@ export default function AuthModal() {
         >
           {authModal === "login" && (
             <>
-              <div className="flex flex-col items-center text-center mb-6 lg:mb-8 shrink-0">
+              <div className="flex flex-col items-center text-center mb-4 lg:mb-5 shrink-0">
                 <img
                   src={logo}
                   alt="Rata.in Logo"
-                  className="h-16 w-16 lg:h-20 lg:w-20 object-contain mb-2 lg:mb-3"
+                  className="h-14 w-14 lg:h-16 lg:w-16 object-contain mb-2"
                 />
                 <h1 className="text-xl lg:text-[22px] font-bold text-black mb-1 lg:mb-2">
                   Masuk ke Rata.in
@@ -235,7 +242,7 @@ export default function AuthModal() {
               </div>
               <form
                 onSubmit={handleLoginSubmit}
-                className="flex flex-col gap-4 lg:gap-5 w-full shrink-0"
+                className="flex flex-col gap-3 lg:gap-4 w-full shrink-0"
               >
                 <div className="flex flex-col gap-1.5 text-left">
                   <label className="text-[13px] lg:text-sm font-bold text-black">
@@ -245,7 +252,7 @@ export default function AuthModal() {
                     type="email"
                     name="email"
                     placeholder="user@gmail.com"
-                    className="w-full px-4 py-3 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                    className="w-full px-4 py-2.5 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                     required
                   />
                 </div>
@@ -258,7 +265,7 @@ export default function AuthModal() {
                       type={showPassword ? "text" : "password"}
                       name="password"
                       placeholder="Masukkan Password"
-                      className="w-full px-4 py-3 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                      className="w-full px-4 py-2.5 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                       required
                     />
                     <button
@@ -309,6 +316,8 @@ export default function AuthModal() {
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
+                      checked={rememberMe}
+                      onChange={(event) => setRememberMe(event.target.checked)}
                       className="w-4 h-4 rounded border-grey text-green focus:ring-green accent-green"
                     />
                     <span className="text-[13px] text-grey-2 font-medium">
@@ -330,8 +339,8 @@ export default function AuthModal() {
                   Masuk
                 </button>
               </form>
-              <div className="flex flex-col items-center mt-5 lg:mt-6 shrink-0">
-                <p className="text-[13px] text-grey-2 mb-5">
+              <div className="flex flex-col items-center mt-4 shrink-0">
+                <p className="text-[13px] text-grey-2 mb-3">
                   Belum punya akun?{" "}
                   <button
                     type="button"
@@ -341,54 +350,32 @@ export default function AuthModal() {
                     Daftar sekarang
                   </button>
                 </p>
-                <div className="flex items-center w-full mb-5">
+                <div className="flex items-center w-full mb-3">
                   <div className="flex-1 h-px bg-grey"></div>
                   <span className="px-3 text-[11px] text-grey-1 uppercase tracking-wider font-bold">
                     atau
                   </span>
                   <div className="flex-1 h-px bg-grey"></div>
                 </div>
-                <button
-                  type="button"
-                  className="w-full py-3 bg-white border border-grey rounded-xl flex items-center justify-center gap-3 hover:bg-grey-light transition-colors shadow-sm font-bold text-[13px] text-black"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 48 48"
-                    width="18px"
-                    height="18px"
-                  >
-                    <path
-                      fill="#FFC107"
-                      d="M43.611,20.083H42V20H24v8h11.303c-1.649,4.657-6.08,8-11.303,8c-6.627,0-12-5.373-12-12c0-6.627,5.373-12,12-12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C12.955,4,4,12.955,4,24c0,11.045,8.955,20,20,20c11.045,0,20-8.955,20-20C44,22.659,43.862,21.35,43.611,20.083z"
-                    />
-                    <path
-                      fill="#FF3D00"
-                      d="M6.306,14.691l6.571,4.819C14.655,15.108,18.961,12,24,12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C16.318,4,9.656,8.337,6.306,14.691z"
-                    />
-                    <path
-                      fill="#4CAF50"
-                      d="M24,44c5.166,0,9.86-1.977,13.409-5.192l-6.19-5.238C29.211,35.091,26.715,36,24,36c-5.202,0-9.619-3.317-11.283-7.946l-6.522,5.025C9.505,39.556,16.227,44,24,44z"
-                    />
-                    <path
-                      fill="#1976D2"
-                      d="M43.611,20.083H42V20H24v8h11.303c-0.792,2.237-2.231,4.166-4.087,5.571c0.001-0.001,0.002-0.001,0.003-0.002l6.19,5.238C36.971,39.205,44,34,44,24C44,22.659,43.862,21.35,43.611,20.083z"
-                    />
-                  </svg>
-                  Masuk dengan Google
-                </button>
+                <GoogleSignInButton
+                  rememberMe={rememberMe}
+                  onAuthenticated={(data) => {
+                    closeAuth();
+                    if (data.user?.role === "admin") navigate("/admin", { replace: true });
+                  }}
+                />
               </div>
             </>
           )}
 
           {authModal === "register" && (
             <>
-              <div className="flex flex-col items-center text-center mb-5 lg:mb-6 shrink-0 mt-2 lg:mt-0">
-                <div className="flex items-center gap-2 mb-2 lg:mb-3">
+              <div className="flex flex-col items-center text-center mb-3 lg:mb-4 shrink-0">
+                <div className="flex items-center gap-2 mb-1.5">
                   <img
                     src={logo}
                     alt="Logo"
-                    className="w-16 h-16 lg:w-20 lg:h-20 object-contain"
+                    className="w-14 h-14 lg:w-16 lg:h-16 object-contain"
                   />
                 </div>
                 <h1 className="text-xl lg:text-[22px] font-bold text-black mb-1">
@@ -400,7 +387,7 @@ export default function AuthModal() {
               </div>
               <form
                 onSubmit={handleRegisterSubmit}
-                className="flex flex-col gap-3.5 lg:gap-4 w-full shrink-0"
+                className="flex flex-col gap-2.5 lg:gap-3 w-full shrink-0"
               >
                 <div className="flex flex-col gap-1 lg:gap-1.5 text-left">
                   <label className="text-[13px] lg:text-sm font-bold text-black">
@@ -410,7 +397,7 @@ export default function AuthModal() {
                     type="text"
                     name="name"
                     placeholder="Nama Anda"
-                    className="w-full px-4 py-3 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                    className="w-full px-4 py-2.5 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                     required
                   />
                 </div>
@@ -422,7 +409,7 @@ export default function AuthModal() {
                     type="email"
                     name="email"
                     placeholder="user@gmail.com"
-                    className="w-full px-4 py-3 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                    className="w-full px-4 py-2.5 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                     required
                   />
                 </div>
@@ -435,7 +422,7 @@ export default function AuthModal() {
                       type={showRegPassword ? "text" : "password"}
                       name="password"
                       placeholder="Minimal 8 karakter"
-                      className="w-full px-4 py-3 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                      className="w-full px-4 py-2.5 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                       minLength={8}
                       required
                     />
@@ -492,7 +479,7 @@ export default function AuthModal() {
                       type={showRegConfirmPassword ? "text" : "password"}
                       name="confirmPassword"
                       placeholder="Ulangi password"
-                      className="w-full px-4 py-3 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                      className="w-full px-4 py-2.5 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
                       minLength={8}
                       required
                     />
@@ -567,12 +554,12 @@ export default function AuthModal() {
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-green text-white font-bold rounded-xl hover:opacity-90 transition-opacity mt-1"
+                  className="w-full py-3 bg-green text-white font-bold rounded-xl hover:opacity-90 transition-opacity mt-1"
                 >
                   Buat Akun
                 </button>
               </form>
-              <div className="flex items-center justify-center mt-5 mb-2 shrink-0">
+              <div className="flex items-center justify-center mt-3 shrink-0">
                 <p className="text-[13px] text-grey-2">
                   Sudah punya akun?{" "}
                   <button
@@ -720,27 +707,51 @@ export default function AuthModal() {
                     <label className="text-[13px] lg:text-sm font-bold text-black">
                       Password Baru
                     </label>
-                    <input
-                      name="password"
-                      type="password"
-                      placeholder="Minimal 8 karakter"
-                      className="w-full px-4 py-3 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
-                      required
-                      minLength={8}
-                    />
+                    <div className="relative">
+                      <input
+                        name="password"
+                        type={showForgotPassword ? "text" : "password"}
+                        placeholder="Minimal 8 karakter"
+                        autoComplete="new-password"
+                        className="w-full px-4 py-3 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                        required
+                        minLength={8}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowForgotPassword((visible) => !visible)}
+                        aria-label={showForgotPassword ? "Sembunyikan password baru" : "Tampilkan password baru"}
+                        aria-pressed={showForgotPassword}
+                        className="absolute inset-y-0 right-0 flex items-center pr-4 text-grey-2 transition-colors hover:text-green focus:outline-none"
+                      >
+                        <PasswordVisibilityIcon visible={showForgotPassword} />
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-col gap-1.5 text-left">
                     <label className="text-[13px] lg:text-sm font-bold text-black">
                       Konfirmasi Password Baru
                     </label>
-                    <input
-                      name="confirmPassword"
-                      type="password"
-                      placeholder="Ulangi password"
-                      className="w-full px-4 py-3 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
-                      required
-                      minLength={8}
-                    />
+                    <div className="relative">
+                      <input
+                        name="confirmPassword"
+                        type={showForgotConfirmPassword ? "text" : "password"}
+                        placeholder="Ulangi password"
+                        autoComplete="new-password"
+                        className="w-full px-4 py-3 pr-12 rounded-xl border border-grey text-black placeholder-grey-1 focus:outline-none focus:border-green focus:ring-1 focus:ring-green transition-all text-sm font-medium"
+                        required
+                        minLength={8}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowForgotConfirmPassword((visible) => !visible)}
+                        aria-label={showForgotConfirmPassword ? "Sembunyikan konfirmasi password" : "Tampilkan konfirmasi password"}
+                        aria-pressed={showForgotConfirmPassword}
+                        className="absolute inset-y-0 right-0 flex items-center pr-4 text-grey-2 transition-colors hover:text-green focus:outline-none"
+                      >
+                        <PasswordVisibilityIcon visible={showForgotConfirmPassword} />
+                      </button>
+                    </div>
                   </div>
                   <button
                     type="submit"
@@ -766,5 +777,40 @@ export default function AuthModal() {
         @keyframes fadeSlideUpContent { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
       `}</style>
     </div>
+  );
+}
+
+function PasswordVisibilityIcon({ visible }) {
+  return (
+    <svg
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={2}
+      stroke="currentColor"
+      className="h-5 w-5"
+    >
+      {visible ? (
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+        />
+      ) : (
+        <>
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+          />
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+          />
+        </>
+      )}
+    </svg>
   );
 }

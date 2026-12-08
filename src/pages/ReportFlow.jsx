@@ -19,6 +19,8 @@ export default function ReportFlow() {
     if (currentStep > 1) setCurrentStep(currentStep - 1);
   };
 
+  const returnToUpload = () => setCurrentStep(1);
+
   return (
     <div className="h-dvh min-h-0 overflow-hidden bg-grey-light flex flex-col font-inter md:h-auto md:min-h-screen md:overflow-visible">
       <Navbar />
@@ -188,7 +190,7 @@ export default function ReportFlow() {
             <LocationStep onNext={nextStep} onPrev={prevStep} onData={updateReport} />
           )}
           {currentStep === 3 && (
-            <AnalysisStep onNext={nextStep} onPrev={prevStep} onData={updateReport} reportData={reportData} />
+            <AnalysisStep onNext={nextStep} onPrev={prevStep} onBackToUpload={returnToUpload} onData={updateReport} reportData={reportData} />
           )}
           {currentStep === 4 && <ConfirmStep reportData={reportData} />}
         </div>

@@ -8,7 +8,9 @@
 
 ### Warga
 
-- Registrasi, login, logout, serta profil berisi nama, email, dan riwayat laporan akun.
+- Registrasi, login dengan email/password atau Google, logout, serta profil berisi nama, email, dan riwayat laporan akun.
+- Login Google menggunakan Google Identity Services; pada login Google pertama, pengguna membuat password Rata.in satu kali.
+- Pemulihan password melalui kode OTP email (memerlukan konfigurasi SMTP backend).
 - Pelaporan melalui **unggah foto → pilih lokasi Batam → analisis AI → konfirmasi dan kirim**.
 - Deteksi jenis dan tingkat kerusakan dari foto menggunakan API AI; menampilkan bounding box, confidence, prioritas, dan rekomendasi jika tersedia.
 - Melihat perkembangan laporan: **Laporan Dikirim → Diverifikasi → Proses Perbaikan → Selesai**.
@@ -26,7 +28,7 @@
 - Validasi koordinat area layanan Batam pada backend memakai **bounding box** (bukan batas administratif/polygon resmi).
 - Validasi dasar foto dan URL gambar bertanda tangan yang memiliki masa berlaku.
 
-> **Batasan saat ini:** Hasil `damage` dan `severity` dari AI dapat ikut tersimpan bersama laporan, tetapi seluruh bounding box, confidence, dan priority score belum disimpan permanen dalam SQLite. Reset password dan Google Sign-in belum terintegrasi penuh. Foto dikirim ke layanan AI eksternal saat dianalisis, sehingga perlu perhatian pada privasi dan persetujuan pengguna.
+> **Batasan saat ini:** Hasil `damage` dan `severity` dari AI dapat ikut tersimpan bersama laporan, tetapi seluruh bounding box, confidence, dan priority score belum disimpan permanen dalam SQLite. Foto dikirim ke layanan AI eksternal saat dianalisis, sehingga perlu perhatian pada privasi dan persetujuan pengguna.
 
 ## Teknologi
 
@@ -85,16 +87,29 @@ Buka `http://localhost:5173`. Pada development, Vite meneruskan request `/api` d
 
 ### Konfigurasi opsional
 
-Backend membaca environment variable berikut:
+Backend memuat environment variable dari `.env` di root proyek saat dijalankan. Vite juga membaca file tersebut untuk konfigurasi frontend. Contoh konfigurasi Google:
+
+```dotenv
+GOOGLE_CLIENT_ID=client-id-aplikasi-google.apps.googleusercontent.com
+VITE_GOOGLE_CLIENT_ID=client-id-aplikasi-google.apps.googleusercontent.com
+```
+
+Gunakan OAuth Client ID bertipe **Web application** yang sama untuk kedua variabel. Tambahkan origin frontend lokal (`http://localhost:5173`) dan origin produksi ke **Authorized JavaScript origins** di Google Cloud Console. `VITE_GOOGLE_CLIENT_ID` memang bersifat publik; jangan pernah menaruh client secret atau rahasia lain pada variabel `VITE_*`. Setelah mengubah konfigurasi, mulai ulang backend dan server Vite; untuk production, rebuild frontend.
+
+Variabel lain yang dapat digunakan:
 
 | Variabel | Default | Fungsi |
 | --- | --- | --- |
 | `PORT` | `3001` | Port API Node.js |
 | `FRONTEND_ORIGIN` | `http://localhost:5173` | Origin frontend yang diizinkan |
 | `DATA_DIR` | `server/data` | Direktori database dan unggahan |
+| `GOOGLE_CLIENT_ID` | — | Client ID Google untuk verifikasi token di backend |
+| `VITE_GOOGLE_CLIENT_ID` | — | Client ID Google untuk tombol login di frontend |
 | `VITE_RATAIN_AI_URL` | `https://rataindeploy.onrender.com` | Base URL API deteksi AI (Vite) |
 
-Contoh untuk environment Vite (opsional, **jangan commit `.env.local`**):
+Password reset memerlukan konfigurasi SMTP backend (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan opsional `SMTP_FROM`). Lihat [panduan konfigurasi backend](./server/README.md) untuk detailnya.
+
+Contoh konfigurasi AI (opsional):
 
 ```dotenv
 VITE_RATAIN_AI_URL=https://rataindeploy.onrender.com
@@ -126,8 +141,9 @@ node server/make-admin.js admin@ratain.in
 | `/report` | Pelaporan kerusakan jalan |
 | `/status` | Riwayat dan status laporan warga |
 | `/peta` | Peta kerusakan jalan |
+| `/account` | Pengaturan data profil, email terverifikasi, dan password |
 | `/admin` | Dashboard pengelola (memerlukan role admin) |
-| `/forgot-password` | Tampilan pemulihan akun; backend pemulihan belum lengkap |
+| `/forgot-password` | Pemulihan password melalui kode OTP email (memerlukan SMTP) |
 
 ## Endpoint backend utama
 
@@ -136,7 +152,16 @@ node server/make-admin.js admin@ratain.in
 | GET | `/api/health` | Status server |
 | POST | `/api/auth/register` | Registrasi akun |
 | POST | `/api/auth/login` | Login |
+| POST | `/api/auth/google` | Login Google menggunakan ID token |
+| POST | `/api/auth/google/complete-setup` | Simpan password pada login Google pertama |
+| POST | `/api/auth/password-reset/request` | Minta kode OTP pemulihan password |
+| POST | `/api/auth/password-reset/verify` | Verifikasi kode OTP |
+| POST | `/api/auth/password-reset/complete` | Simpan password baru |
 | GET | `/api/auth/me` | Data akun saat ini (login) |
+| PATCH | `/api/auth/me` | Perbarui nama akun |
+| PATCH | `/api/auth/me/password` | Ubah password dengan verifikasi password saat ini |
+| POST | `/api/auth/email-change/request` | Kirim OTP perubahan email |
+| POST | `/api/auth/email-change/complete` | Verifikasi email baru dan simpan perubahan |
 | POST | `/api/auth/logout` | Logout |
 | POST | `/api/reports` | Buat laporan (login, cooldown berlaku) |
 | GET | `/api/reports` | Daftar laporan sesuai hak akses |

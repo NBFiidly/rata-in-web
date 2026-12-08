@@ -1,6 +1,6 @@
 // File: src/pages/Status.jsx
 import { useState, useEffect } from "react";
-import { api } from "../lib/api";
+import { api, hasSession } from "../lib/api";
 import Navbar from "../components/layout/Navbar";
 
 const getSeverityStyle = (severity) => {
@@ -121,13 +121,11 @@ const ReportDetailContent = ({ report }) => {
 };
 
 export default function Status() {
-  const [isLoggedIn, setIsLoggedIn] = useState(
-    localStorage.getItem("isLoggedIn") === "true",
-  );
+  const [isLoggedIn, setIsLoggedIn] = useState(hasSession);
 
   useEffect(() => {
     const checkLoginStatus = () => {
-      setIsLoggedIn(localStorage.getItem("isLoggedIn") === "true");
+      setIsLoggedIn(hasSession());
     };
     window.addEventListener("storage", checkLoginStatus);
     window.addEventListener("authChange", checkLoginStatus);

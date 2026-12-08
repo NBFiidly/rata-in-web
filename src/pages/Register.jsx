@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import logo from "../assets/img/logo-ratain.png";
 import {api} from "../lib/api";
+import { notify } from "../lib/notifications";
 
 export default function Register() {
   const navigate = useNavigate();
@@ -18,15 +19,15 @@ export default function Register() {
   const handleRegister = async (e) => {
     e.preventDefault();
     if (!agreed) {
-      alert(
+      notify(
         "Harap setujui Syarat & Ketentuan dan Kebijakan Privasi terlebih dahulu.",
       );
       return;
     }
     const form = new FormData(e.currentTarget);
-    if (form.get('password') !== form.get('confirmPassword')) return alert('Konfirmasi password tidak sama');
+    if (form.get('password') !== form.get('confirmPassword')) return notify('Konfirmasi password tidak sama');
     try { await api('/auth/register', {method:'POST', body:{name:form.get('name'),email:form.get('email'),password:form.get('password')}}); navigate('/login'); }
-    catch (err) { alert(err.message); }
+    catch (err) { notify(err.message); }
   };
 
   // Fungsi untuk memicu animasi keluar sebelum kembali (tombol silang/backdrop)

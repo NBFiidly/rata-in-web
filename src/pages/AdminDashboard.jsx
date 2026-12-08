@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import logo from "../assets/img/logo-ratain.png";
 import jalanImg from "../assets/img/jalan.jpeg";
 import {api,logout} from "../lib/api";
+import { notify } from "../lib/notifications";
 
 const reportStatusSteps = [
   "Laporan Dikirim",
@@ -36,8 +37,8 @@ export default function AdminDashboard() {
       setSelectedReport(updated);
       setMockReports(items=>items.map(item=>item.reportId===r.id?updated:item));
       await refreshStats();
-      alert('Perubahan berhasil disimpan');
-    }catch(err){alert(err.message);}
+      notify('Perubahan berhasil disimpan', 'success');
+    }catch(err){notify(err.message);}
   };
   useEffect(() => {
     let active = true;

@@ -8,9 +8,57 @@ import "leaflet/dist/leaflet.css";
 // Batas kotak kerja sekitar Pulau Batam; bukan batas administrasi resmi.
 const BATAM_BOUNDS = L.latLngBounds([0.92, 103.72], [1.25, 104.32]);
 const BATAM_CENTER = { lat: 1.125, lng: 104.055 };
+const MAX_ROAD_SNAP_DISTANCE_METERS = 12;
+const WATER_TYPES = new Set([
+  "bay", "canal", "coastline", "lagoon", "lake", "ocean", "pond",
+  "reservoir", "river", "riverbank", "sea", "stream", "strait", "water", "wetland",
+]);
+const GREEN_AREA_TYPES = {
+  natural: new Set(["forest", "grass", "grassland", "heath", "scrub", "shrubbery", "tree", "wood"]),
+  landuse: new Set(["allotments", "forest", "grass", "greenfield", "meadow", "orchard", "recreation_ground", "vineyard", "village_green"]),
+  leisure: new Set(["common", "garden", "golf_course", "nature_reserve", "park", "pitch", "playground"]),
+};
 const isInBatamBounds = (lat, lng) =>
   Number.isFinite(lat) && Number.isFinite(lng) &&
   BATAM_BOUNDS.contains([lat, lng]);
+
+function isRestrictedArea(data, featureClass) {
+  const isWater = featureClass === "waterway" || WATER_TYPES.has(data.type) ||
+    Boolean(data.extratags?.water || data.extratags?.waterway);
+  const isGreenArea = GREEN_AREA_TYPES[featureClass]?.has(data.type) ||
+    Object.entries(GREEN_AREA_TYPES).some(([key, types]) => types.has(data.extratags?.[key]));
+  return isWater || isGreenArea;
+}
+
+function distanceToRoadGeometry(lat, lng, geometry) {
+  const lines = geometry?.type === "LineString"
+    ? [geometry.coordinates]
+    : geometry?.type === "MultiLineString"
+      ? geometry.coordinates
+      : [];
+  const metersPerLongitudeDegree = 111320 * Math.cos(lat * Math.PI / 180);
+  let minimumDistance = Infinity;
+
+  for (const line of lines) {
+    for (let index = 1; index < line.length; index += 1) {
+      const previous = line[index - 1];
+      const current = line[index];
+      const startX = (previous[0] - lng) * metersPerLongitudeDegree;
+      const startY = (previous[1] - lat) * 111320;
+      const segmentX = (current[0] - previous[0]) * metersPerLongitudeDegree;
+      const segmentY = (current[1] - previous[1]) * 111320;
+      const segmentLengthSquared = segmentX ** 2 + segmentY ** 2;
+      const projection = segmentLengthSquared === 0
+        ? 0
+        : Math.max(0, Math.min(1, -(startX * segmentX + startY * segmentY) / segmentLengthSquared));
+      const distanceX = startX + projection * segmentX;
+      const distanceY = startY + projection * segmentY;
+      minimumDistance = Math.min(minimumDistance, Math.hypot(distanceX, distanceY));
+    }
+  }
+
+  return minimumDistance;
+}
 
 const selectedMarkerIcon = L.divIcon({
   className: "",
@@ -37,10 +85,18 @@ function MapController({ coords, onPick }) {
 }
 
 async function reverseAddress(lat, lng, signal) {
-  const url = `https://nominatim.openstreetmap.org/reverse?format=json&accept-language=id&lat=${lat}&lon=${lng}`;
+  const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&extratags=1&polygon_geojson=1&zoom=18&accept-language=id&lat=${lat}&lon=${lng}`;
   const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error("Gagal mendapatkan nama jalan");
+  if (!response.ok) throw new Error("Gagal memverifikasi lokasi. Coba pilih titik di jalan lagi.");
   const data = await response.json();
+  const featureClass = data.category || data.class;
+  const isRestricted = isRestrictedArea(data, featureClass);
+  const roadDistance = distanceToRoadGeometry(lat, lng, data.geojson);
+  const isNearbyRoad = featureClass === "highway" &&
+    roadDistance <= MAX_ROAD_SNAP_DISTANCE_METERS;
+  if (isRestricted || !isNearbyRoad) {
+    throw new Error("Pilih titik yang berada di jalan, bukan di sungai, laut, hutan, atau area hijau.");
+  }
   return data.display_name || `Koordinat: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 }
 
@@ -71,16 +127,19 @@ export default function LocationStep({ onNext, onData }) {
     setIsLoading(true);
     setLocationText("Mengambil nama jalan...");
     setError("");
+    let isValidLocation = false;
     try {
       const address = await reverseAddress(lat, lng, controller.signal);
       if (requestId !== requestIdRef.current) return;
       setLocationText(address);
+      isValidLocation = true;
     } catch (err) {
       if (err.name === "AbortError" || requestId !== requestIdRef.current) return;
-      setLocationText(`Koordinat: ${lat.toFixed(6)}, ${lng.toFixed(6)}, Batam`);
+      setLocationText("");
+      setError(err.message || "Gagal memverifikasi lokasi. Pilih titik di jalan.");
     } finally {
       if (requestId === requestIdRef.current) {
-        setIsLocationFound(true);
+        setIsLocationFound(isValidLocation);
         setIsLoading(false);
       }
     }
@@ -154,13 +213,17 @@ export default function LocationStep({ onNext, onData }) {
           setError("Alamat tidak ditemukan di area Batam. Coba nama jalan lain atau klik pada peta.");
           return;
         }
-        setCoords({ lat: Number(match.lat), lng: Number(match.lon) });
+        const lat = Number(match.lat);
+        const lng = Number(match.lon);
+        await reverseAddress(lat, lng, controller.signal);
+        if (controller.signal.aborted) return;
+        setCoords({ lat, lng });
         setIsLocationFound(true);
         setError("");
       } catch (err) {
         if (err.name !== "AbortError") {
           setIsLocationFound(false);
-          setError("Gagal mencari alamat. Pilih lokasi dengan klik pada peta.");
+          setError(err.message || "Gagal mencari alamat. Pilih lokasi dengan klik pada peta.");
         }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
@@ -183,7 +246,7 @@ export default function LocationStep({ onNext, onData }) {
     <div className="bg-white rounded-3xl shadow-sm border border-grey-1 p-5 md:p-8 flex flex-col w-full">
       <div className="text-left mb-3 md:mb-6">
         <h2 className="text-[15px] md:text-[20px] font-bold text-black mb-0.5 md:mb-1.5">Konfirmasi Lokasi</h2>
-        <p className="text-[11px] md:text-[14px] text-grey-2">Pastikan lokasi kerusakan jalan berada di area Batam. Klik peta untuk menentukan titik.</p>
+        <p className="text-[11px] md:text-[14px] text-grey-2">Pilih titik kerusakan di jalan dalam area Batam. Titik di sungai, laut, hutan, atau area hijau tidak dapat digunakan.</p>
       </div>
 
       <div className="w-full h-44 md:h-80 bg-grey-light relative overflow-hidden rounded-2xl border border-grey-1 mb-2.5 md:mb-4">

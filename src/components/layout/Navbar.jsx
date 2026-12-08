@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import logo from "../../assets/img/logo-ratain.png";
-import { api, getToken, logout } from "../../lib/api";
+import { api, getToken, hasSession, logout } from "../../lib/api";
 
 const mobileNavItems = [
   { path: "/", label: "Beranda", icon: "home" },
@@ -64,9 +64,7 @@ export default function Navbar() {
   const [profileTotal, setProfileTotal] = useState(0);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
-  const [isLoggedIn, setIsLoggedIn] = useState(
-    () => localStorage.getItem("isLoggedIn") === "true",
-  );
+  const [isLoggedIn, setIsLoggedIn] = useState(hasSession);
 
   const routeActiveIndex = Math.max(
     0,
@@ -176,22 +174,33 @@ export default function Navbar() {
       document.body.style.top = `-${scrollY}px`;
       document.body.style.width = "100%";
       document.body.style.overflowY = "scroll";
+      return () => {
+        document.body.classList.remove("profile-modal-active");
+        if (!document.body.classList.contains("auth-modal-active")) {
+          const lockedScrollPosition = document.body.style.top;
+          document.body.style.position = "";
+          document.body.style.top = "";
+          document.body.style.width = "";
+          document.body.style.overflowY = "";
+          if (lockedScrollPosition) {
+            window.scrollTo(0, parseInt(lockedScrollPosition, 10) * -1);
+          }
+        }
+      };
     } else {
       document.body.classList.remove("profile-modal-active");
       if (!document.body.classList.contains("auth-modal-active")) {
-        const scrollY = document.body.style.top;
         document.body.style.position = "";
         document.body.style.top = "";
         document.body.style.width = "";
         document.body.style.overflowY = "";
-        if (scrollY) window.scrollTo(0, parseInt(scrollY || "0") * -1);
       }
     }
   }, [isProfileOpen]);
 
   useEffect(() => {
     const checkLoginStatus = () =>
-      setIsLoggedIn(localStorage.getItem("isLoggedIn") === "true");
+      setIsLoggedIn(hasSession());
     window.addEventListener("storage", checkLoginStatus);
     window.addEventListener("authChange", checkLoginStatus);
     return () => {
@@ -206,7 +215,7 @@ export default function Navbar() {
       setIsProfileOpen(false);
       setIsProfileClosing(false);
       setIsScrolled(false);
-      setIsLoggedIn(localStorage.getItem("isLoggedIn") === "true");
+      setIsLoggedIn(hasSession());
     }, 0);
     return () => clearTimeout(timer);
   }, [location.pathname]);
@@ -305,19 +314,19 @@ export default function Navbar() {
           <img
             src={logo}
             alt="Rata.in Logo"
-            className="h-10 w-auto object-contain"
+            className="h-12 w-auto object-contain"
           />
         </Link>
         <div className="flex items-center">
           {isLoggedIn ? (
             <button
               onClick={openProfile}
-              className="w-10 h-10 shrink-0 rounded-full bg-soft-green flex items-center justify-center border border-transparent hover:border-green transition-all overflow-hidden cursor-pointer"
+              className="w-12 h-12 shrink-0 rounded-full bg-soft-green flex items-center justify-center border border-transparent hover:border-green transition-all overflow-hidden cursor-pointer"
             >
               <img
                 src={logo}
                 alt="Profile"
-                className="w-6 h-6 object-contain"
+                className="w-8 h-8 object-contain"
               />
             </button>
           ) : (
@@ -514,7 +523,7 @@ export default function Navbar() {
             onClick={closeProfile}
           ></div>
           <div
-            className={`relative w-full md:w-[400px] h-dvh bg-white shadow-2xl flex flex-col ${isProfileClosing ? "animate-[slideOutRight_0.3s_ease-in_forwards]" : "animate-[slideInRight_0.3s_ease-out]"}`}
+            className={`absolute inset-y-0 right-0 w-full md:w-[400px] bg-white shadow-2xl flex flex-col ${isProfileClosing ? "animate-[slideOutRight_0.3s_ease-in_forwards]" : "animate-[slideInRight_0.3s_ease-out]"}`}
           >
             <div className="flex justify-between items-center p-4 md:p-5 border-b border-grey shrink-0">
               <h2 className="text-lg md:text-xl font-bold text-black">
@@ -645,7 +654,10 @@ export default function Navbar() {
               </div>
             </div>
             <div className="p-5 md:p-6 border-t border-grey shrink-0 bg-white">
-              <button className="flex items-center gap-3 w-full text-grey-2 hover:text-black font-bold text-[13px] md:text-sm mb-5 transition-colors">
+              <button
+                onClick={() => navigate("/account")}
+                className="flex items-center gap-3 w-full text-grey-2 hover:text-black font-bold text-[13px] md:text-sm mb-5 transition-colors"
+              >
                 <svg
                   width="18"
                   height="18"
