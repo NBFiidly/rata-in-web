@@ -10,7 +10,7 @@
       "destination": "https://api-ratain.infinitelearningstudent.id/uploads/:path"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api|uploads).*)",
       "destination": "/index.html"
     }
   ]
